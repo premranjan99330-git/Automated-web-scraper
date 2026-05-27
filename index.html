@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Web Scraper Dashboard</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #0f1117; color: #e2e8f0; min-height: 100vh; }
+    header { background: #1a1d2e; border-bottom: 1px solid #2d3148; padding: 1rem 2rem; display: flex; align-items: center; gap: 1rem; }
+    header h1 { font-size: 1.25rem; font-weight: 600; color: #7c6af7; }
+    header span { font-size: 0.75rem; color: #64748b; background: #2d3148; padding: 0.2rem 0.6rem; border-radius: 9999px; }
+    main { padding: 2rem; max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: 2rem; }
+    h2 { font-size: 1rem; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem; }
+    .card { background: #1a1d2e; border: 1px solid #2d3148; border-radius: 0.75rem; padding: 1.25rem; }
+    .card-title { font-size: 0.95rem; font-weight: 600; margin-bottom: 0.25rem; }
+    .card-url { font-size: 0.75rem; color: #64748b; margin-bottom: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .meta { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem; }
+    .badge { font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 9999px; font-weight: 600; }
+    .badge-green { background: #064e3b; color: #6ee7b7; }
+    .badge-gray { background: #1e293b; color: #94a3b8; }
+    .badge-blue { background: #1e3a5f; color: #7dd3fc; }
+    .badge-red { background: #450a0a; color: #fca5a5; }
+    .badge-yellow { background: #422006; color: #fde68a; }
+    .actions { display: flex; gap: 0.5rem; }
+    button { cursor: pointer; border: none; border-radius: 0.4rem; padding: 0.4rem 0.9rem; font-size: 0.8rem; font-weight: 600; transition: opacity 0.15s; }
+    button:hover { opacity: 0.8; }
+    .btn-primary { background: #7c6af7; color: #fff; }
+    .btn-secondary { background: #2d3148; color: #94a3b8; }
+    .btn-sm { padding: 0.3rem 0.7rem; font-size: 0.75rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th { text-align: left; padding: 0.6rem 1rem; background: #1a1d2e; border-bottom: 1px solid #2d3148; color: #64748b; font-weight: 600; }
+    td { padding: 0.6rem 1rem; border-bottom: 1px solid #1e2235; color: #cbd5e1; }
+    tr:hover td { background: #1a1d2e; }
+    .status-success { color: #6ee7b7; }
+    .status-failed { color: #fca5a5; }
+    .status-running { color: #7dd3fc; }
+    .status-pending { color: #fde68a; }
+    .toast { position: fixed; bottom: 1.5rem; right: 1.5rem; background: #7c6af7; color: #fff; padding: 0.75rem 1.25rem; border-radius: 0.5rem; font-size: 0.85rem; font-weight: 600; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 999; }
+    .toast.show { opacity: 1; }
+    .records-panel { display: none; margin-top: 1rem; }
+    .records-panel.open { display: block; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🕷 Web Scraper</h1>
+    <span>Dashboard</span>
+  </header>
+
+  <main>
+    <section>
+      <h2>Sites</h2>
+      <div class="grid" id="sites-grid">
+        {% for site in sites %}
+        <div class="card" data-site-id="{{ site.id }}">
+          <div class="card-title">{{ site.name }}</div>
+          <div class="card-url">{{ site.url }}</div>
+          <div class="meta">
+            <span class="badge {{ 'badge-green' if site.enabled else 'badge-gray' }}">
+              {{ 'Enabled' if site.enabled else 'Disabled' }}
+            </span>
+            <span class="badge badge-blue">Every {{ site.interval_minutes }}m</span>
+            {% if site.last_run %}
+            <span class="badge badge-gray">Last: {{ site.last_run[:16] }}</span>
+            {% endif %}
+          </div>
+          <div class="actions">
+            <button class="btn-primary btn-sm" onclick="triggerScrape('{{ site.id }}')">▶ Run Now</button>
+            <button class="btn-secondary btn-sm" onclick="exportCSV('{{ site.id }}')">⬇ CSV</button>
+            <button class="btn-secondary btn-sm" onclick="viewRecords('{{ site.id }}')">📋 Records</button>
+          </div>
+          <div class="records-panel" id="records-{{ site.id }}">
+            <div style="margin-top:0.75rem; color:#64748b; font-size:0.8rem;">Loading…</div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section>
+      <h2>Recent Jobs</h2>
+      <table id="jobs-table">
+        <thead>
+          <tr>
+            <th>#</th><th>Site</th><th>Status</th><th>Started</th><th>Duration</th><th>Scraped</th><th>New</th><th>Error</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for job in jobs %}
+          <tr>
+            <td>{{ job.id }}</td>
+            <td>{{ job.site_id }}</td>
+            <td class="status-{{ job.status }}">{{ job.status }}</td>
+            <td>{{ job.started_at[:16] if job.started_at else '—' }}</td>
+            <td>{{ '%.1fs' % job.duration_seconds if job.duration_seconds else '—' }}</td>
+            <td>{{ job.records_scraped }}</td>
+            <td>{{ job.records_new }}</td>
+            <td style="color:#fca5a5; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ job.error or '' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 3000);
+    }
+
+    async function triggerScrape(siteId) {
+      const res = await fetch(`/api/trigger/${siteId}`, { method: 'POST' });
+      const data = await res.json();
+      showToast(data.status === 'queued' ? `✅ Job queued for ${siteId}` : `❌ Error: ${data.error}`);
+    }
+
+    function exportCSV(siteId) {
+      window.location.href = `/api/export/${siteId}?format=csv`;
+      showToast(`⬇ Downloading CSV for ${siteId}…`);
+    }
+
+    async function viewRecords(siteId) {
+      const panel = document.getElementById(`records-${siteId}`);
+      panel.classList.toggle('open');
+      if (!panel.classList.contains('open')) return;
+
+      const res = await fetch(`/api/records/${siteId}?limit=5`);
+      const data = await res.json();
+
+      if (!data.records.length) {
+        panel.innerHTML = '<div style="color:#64748b;font-size:0.8rem;margin-top:0.75rem">No records yet.</div>';
+        return;
+      }
+
+      const keys = Object.keys(data.records[0]).filter(k => !k.startsWith('_'));
+      let html = `<div style="font-size:0.75rem;color:#64748b;margin-top:0.75rem;margin-bottom:0.5rem">Showing 5 of ${data.total} records</div>`;
+      html += `<div style="overflow-x:auto"><table style="font-size:0.72rem"><thead><tr>`;
+      keys.forEach(k => html += `<th>${k}</th>`);
+      html += `</tr></thead><tbody>`;
+      data.records.forEach(r => {
+        html += '<tr>';
+        keys.forEach(k => {
+          let v = r[k] || '';
+          if (v.length > 40) v = v.substring(0, 40) + '…';
+          html += `<td>${v}</td>`;
+        });
+        html += '</tr>';
+      });
+      html += `</tbody></table></div>`;
+      panel.innerHTML = html;
+    }
+
+    // Auto-refresh jobs table every 30s
+    setInterval(async () => {
+      const res = await fetch('/api/jobs?limit=20');
+      const jobs = await res.json();
+      const tbody = document.querySelector('#jobs-table tbody');
+      tbody.innerHTML = jobs.map(j => `
+        <tr>
+          <td>${j.id}</td><td>${j.site_id}</td>
+          <td class="status-${j.status}">${j.status}</td>
+          <td>${j.started_at ? j.started_at.slice(0,16) : '—'}</td>
+          <td>${j.duration_seconds ? j.duration_seconds.toFixed(1)+'s' : '—'}</td>
+          <td>${j.records_scraped}</td><td>${j.records_new}</td>
+          <td style="color:#fca5a5;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${j.error || ''}</td>
+        </tr>`).join('');
+    }, 30000);
+  </script>
+</body>
+</html>
